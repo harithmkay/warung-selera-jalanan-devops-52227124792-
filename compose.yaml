@@ -1,0 +1,90 @@
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: stall-broker-compose
+    restart: unless-stopped
+    environment:
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASS: ${MQTT_PASS}
+      TOPIC_PREFIX: ${TOPIC_PREFIX}
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/passwd:/mosquitto/config/passwd:ro
+      - stall-mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 1883 -u \"$$MQTT_USER\" -P \"$$MQTT_PASS\" -t \"$$TOPIC_PREFIX/healthcheck\" -m ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - stall-net
+
+  web:
+    image: ${DOCKERHUB_USER}/stall-web:1.5.2
+    container_name: stall-web-compose
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      MQTT_HOST: broker.mqttdashboard.com
+      MQTT_PORT: 1883
+      MQTT_TLS: "false"
+      TOPIC_PREFIX: ${TOPIC_PREFIX}
+      DB_PATH: /data/orders.db
+    volumes:
+      - orders-data:/data
+    depends_on:
+      broker:
+        condition: service_healthy
+    networks:
+      - stall-net
+
+  fridge-sim:
+    image: ${DOCKERHUB_USER}/stall-fridge-sim:1.0.0
+    container_name: stall-fridge-sim-compose
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: broker
+      MQTT_PORT: 1883
+      MQTT_USER: ${MQTT_USER}
+      MQTT_PASS: ${MQTT_PASS}
+      TOPIC_PREFIX: ${TOPIC_PREFIX}
+      FRIDGE_ID: ${FRIDGE_ID}
+      BASE_TEMP_C: ${BASE_TEMP_C}
+      ALERT_THRESHOLD_C: ${ALERT_THRESHOLD_C}
+      PUBLISH_INTERVAL_S: ${PUBLISH_INTERVAL_S}
+    depends_on:
+      broker:
+        condition: service_healthy
+    networks:
+      - stall-net
+
+  delivery-sim:
+    image: ${DOCKERHUB_USER}/stall-delivery-sim:1.0.1
+    container_name: stall-delivery-sim-compose
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: broker.mqttdashboard.com
+      MQTT_PORT: 1883
+      TOPIC_PREFIX: ${TOPIC_PREFIX}
+    depends_on:
+      broker:
+        condition: service_healthy
+    networks:
+      - stall-net
+
+volumes:
+  orders-data:
+    external: true
+    name: orders-data
+  stall-mosquitto-data:
+    external: true
+    name: stall-mosquitto-data
+
+networks:
+  stall-net:
+    external: true
+    name: stall-net
